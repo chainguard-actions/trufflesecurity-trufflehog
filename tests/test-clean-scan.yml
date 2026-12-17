@@ -1,0 +1,42 @@
+name: Test clean scan of a narrow commit range
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 2
+      - name: Resolve scan range
+        id: setup
+        run: |
+          set -e
+          if parent=$(git rev-parse --verify -q HEAD~1); then
+            echo "base=$parent" >> "$GITHUB_OUTPUT"
+            echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            echo "head=" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+      # The repository under test (trufflehog itself) contains test fixtures
+      # that may verify as live secrets, making --fail exit 183. Disable
+      # verification and only report verified results so the scan itself is
+      # exercised deterministically and must exit 0.
+      - id: action
+        uses: .
+        with:
+          base: ${{ steps.setup.outputs.base }}
+          head: ${{ steps.setup.outputs.head }}
+          extra_args: --no-verification --results=verified
+      - name: Assert scan succeeded
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          if [ "$OUTCOME" != "success" ]; then
+            echo "FAIL: expected clean scan to succeed"
+            exit 1
+          fi
+          echo "PASS"
